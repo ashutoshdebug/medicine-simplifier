@@ -1,0 +1,59 @@
+{
+    "title": "Medicine Simplifier",
+    "type": "object",
+    "schemaVersion": 1,
+    "properties": {
+        "medicine_name": {
+            "type": "string",
+            "title": "Medicine Name",
+            "description": "Enter the medicine name (generic preferred, any language or script supported, e.g. Paracetamol, ドルプラン, Doliprane).",
+            "default": "Doliprane",
+            "editor": "textfield"
+        },
+        "target_language": {
+            "type": "string",
+            "title": "Patient's Language",
+            "description": "Select the language for the translated instructions.",
+            "enum": [
+                "en",
+                "es",
+                "fr",
+                "de",
+                "ja",
+                "zh",
+                "hi"
+            ],
+            "enumTitles": [
+                "English",
+                "Español (es)",
+                "Français (fr)",
+                "Deutsch (de)",
+                "日本語 (ja)",
+                "中文 (zh)",
+                "हिन्दी (hi)"
+            ],
+            "default": "en",
+            "editor": "select"
+        },
+        "gemini_api_key": {
+            "type": "string",
+            "title": "Gemini API Key",
+            "description": "API Key for Google Gemini (used for analysis and summarization).",
+            "editor": "textfield",
+            "isSecret": true
+        },
+        "lingo_api_key": {
+            "type": "string",
+            "title": "Lingo.dev API Key",
+            "description": "API Key for Lingo.dev (used for translation and localization).",
+            "editor": "textfield",
+            "isSecret": true
+        }
+    },
+    "required": [
+        "medicine_name",
+        "target_language",
+        "gemini_api_key",
+        "lingo_api_key"
+    ]
+}

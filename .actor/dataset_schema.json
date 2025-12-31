@@ -1,0 +1,150 @@
+{
+    "actorSpecification": 1,
+    "title": "Medicine Simplifier",
+    "description": "Schema for storing simplified medicine instructions and related data.",
+    "fields": {
+        "type": "object",
+        "required": [
+            "input_medicine",
+            "medicine_translated",
+            "patient_language",
+            "translated_instructions",
+            "important_disclaimer",
+            "safety_flags"
+        ],
+        "properties": {
+            "input_medicine": {
+                "type": "string",
+                "title": "Input Name",
+                "description": "The medicine name exactly as entered by the user."
+            },
+            "medicine_translated": {
+                "type": "string",
+                "title": "Translated Name",
+                "description": "The medicine name translated into the patient's target language/script."
+            },
+            "patient_language": {
+                "type": "string",
+                "title": "Patient's Language",
+                "description": "The target language code (e.g., '日本語', 'Hindi')."
+            },
+            "translated_instructions": {
+                "type": "array",
+                "title": "Instructions (in Target Language)",
+                "description": "Simplified dosage and safety instructions.",
+                "items": {
+                    "type": "string"
+                }
+            },
+            "important_disclaimer": {
+                "type": "string",
+                "title": "⚠️ DISCLAIMER",
+                "description": "Mandatory safety disclaimer translated into the target language."
+            },
+            "safety_flags": {
+                "type": "object",
+                "title": "Flags",
+                "description": "Boolean flags indicating specific safety risks.",
+                "required": [
+                    "take_with_food",
+                    "avoid_alcohol",
+                    "may_cause_drowsiness",
+                    "pregnancy_warning"
+                ],
+                "properties": {
+                    "take_with_food": {
+                        "type": "boolean",
+                        "title": "Take with Food"
+                    },
+                    "avoid_alcohol": {
+                        "type": "boolean",
+                        "title": "Avoid Alcohol"
+                    },
+                    "may_cause_drowsiness": {
+                        "type": "boolean",
+                        "title": "Drowsiness"
+                    },
+                    "pregnancy_warning": {
+                        "type": "boolean",
+                        "title": "Pregnancy Risk"
+                    }
+                }
+            },
+            "source_url": {
+                "type": "string",
+                "title": "Source",
+                "description": "Direct link to the medical data source used."
+            },
+            "error_report": {
+                "type": "array",
+                "title": "Errors",
+                "description": "System logs if anything went wrong.",
+                "items": {
+                    "type": "string"
+                }
+            }
+        }
+    },
+    "views": {
+        "overview": {
+            "title": "Overview",
+            "transformation": {
+                "fields": [
+                    "input_medicine",
+                    "medicine_translated",
+                    "translated_instructions",
+                    "important_disclaimer",
+                    "safety_flags.take_with_food",
+                    "safety_flags.avoid_alcohol",
+                    "safety_flags.may_cause_drowsiness",
+                    "safety_flags.pregnancy_warning",
+                    "source_url"
+                ],
+                "flatten": [
+                    "safety_flags"
+                ]
+            },
+            "display": {
+                "component": "table",
+                "properties": {
+                    "input_medicine": {
+                        "label": "You Typed",
+                        "format": "text"
+                    },
+                    "medicine_translated": {
+                        "label": "Local Name",
+                        "format": "text"
+                    },
+                    "translated_instructions": {
+                        "label": "Instructions",
+                        "format": "array"
+                    },
+                    "important_disclaimer": {
+                        "label": "⚠️ DISCLAIMER",
+                        "format": "text"
+                    },
+                    "safety_flags.take_with_food": {
+                        "label": "Food",
+                        "format": "boolean"
+                    },
+                    "safety_flags.avoid_alcohol": {
+                        "label": "Alcohol",
+                        "format": "boolean"
+                    },
+                    "safety_flags.may_cause_drowsiness": {
+                        "label": "Drowsy",
+                        "format": "boolean"
+                    },
+                    "safety_flags.pregnancy_warning": {
+                        "label": "Pregnancy Risk",
+                        "format": "boolean"
+                    },
+                    "source_url": {
+                        "label": "Source",
+                        "format": "link"
+                    }
+                }
+            }
+        }
+    }
+}
