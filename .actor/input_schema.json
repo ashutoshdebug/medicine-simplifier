@@ -10,7 +10,7 @@
             "default": "Doliprane",
             "editor": "textfield"
         },
-        "target_language": {
+        "target_lang": {
             "type": "string",
             "title": "Patient's Language",
             "description": "Select the language for the translated instructions.",
@@ -52,7 +52,7 @@
     },
     "required": [
         "medicine_name",
-        "target_language",
+        "target_lang",
         "gemini_api_key",
         "lingo_api_key"
     ]
