@@ -221,7 +221,13 @@ async def translate_medicine_name(engine, original_name, target_lang, ai_client=
 
     async def t(text):
         try:
-            return str(await engine.localize_text(text, {"target_locale": target_lang}))
+            return str(await engine.localize_text(
+                text,
+                {
+                    "source_locale": "en",
+                    "target_locale": target_lang
+                }
+            ))
         except Exception:
             return ""
 
@@ -263,6 +269,60 @@ async def translate_medicine_name(engine, original_name, target_lang, ai_client=
     return f"{name_only}{sep}{suffix}".strip()
 
 
+def strengthen_safety_flags(search_term: str, raw_text: str, safety_flags: dict) -> dict:
+    if not isinstance(safety_flags, dict):
+        safety_flags = {}
+
+    safety_flags.setdefault("take_with_food", False)
+    safety_flags.setdefault("avoid_alcohol", False)
+    safety_flags.setdefault("may_cause_drowsiness", False)
+    safety_flags.setdefault("pregnancy_warning", False)
+
+    raw_lower = (raw_text or "").lower()
+    med_lower = (search_term or "").lower()
+
+    # Strong stomach/GI signals -> take_with_food
+    if any(k in raw_lower for k in [
+        "stomach", "intestinal", "ulcer", "bleeding", "gi", "gastrointestinal",
+        "nausea", "take with food", "take with milk", "upset stomach"
+    ]):
+        safety_flags["take_with_food"] = True
+
+    # Alcohol risk / bleeding / stomach risk
+    if any(k in raw_lower for k in [
+        "alcohol", "avoid alcohol", "limit alcohol", "stomach bleeding",
+        "bleeding risk", "ulcer", "liver"
+    ]):
+        safety_flags["avoid_alcohol"] = True
+
+    # STRICT drowsiness override (do not preserve Gemini false positives)
+    strong_drowsy = any(k in raw_lower for k in [
+        "drowsiness", "drowsy", "sleepiness", "sleepy", "sedation", "somnolence"
+    ])
+    safety_flags["may_cause_drowsiness"] = strong_drowsy
+
+    # Pregnancy-related explicit signals
+    if any(k in raw_lower for k in [
+        "pregnancy", "pregnant", "breastfeeding", "third trimester",
+        "trimester", "fetal", "foetus", "fetus", "unborn baby"
+    ]):
+        safety_flags["pregnancy_warning"] = True
+
+    # Conservative medicine-class heuristic for common NSAIDs
+    # Helps when snippets are incomplete
+    if med_lower in {
+        "advil", "ibuprofen", "motrin", "naproxen", "aleve", "diclofenac", "ketoprofen"
+    }:
+        safety_flags["take_with_food"] = True
+        safety_flags["avoid_alcohol"] = True
+
+        # Conservative: if pregnancy text is missing in weak snippets, still warn for common NSAIDs
+        if not safety_flags["pregnancy_warning"]:
+            safety_flags["pregnancy_warning"] = True
+
+    return safety_flags
+
+
 #                       Main Actor
 # ------------------------------------------------------------
 async def main() -> None:
@@ -271,7 +331,7 @@ async def main() -> None:
 
         actor_input = await Actor.get_input() or {}
         raw_input_name = actor_input.get("medicine_name", "Paracetamol")
-        target_lang = actor_input.get("target_language", "en")
+        target_lang = actor_input.get("target_lang", "en")
         gemini_key = actor_input.get("gemini_api_key")
         lingo_key = actor_input.get("lingo_api_key")
 
@@ -290,15 +350,29 @@ async def main() -> None:
 
         ai_client = genai.Client(api_key=gemini_key) if gemini_key else None
 
+        # Detect user input language only if unknown / non-English medicine input
         search_term = raw_input_name
         if lingo_key:
             try:
                 async with LingoDotDevEngine({"api_key": lingo_key}) as engine:
-                    r = await engine.localize_text(
-                        f"Medicine Name: {raw_input_name}",
-                        {"target_locale": "en"},
-                    )
-                    search_term = str(r).split(":")[-1].strip(" .")
+                    source_lang = "en"
+                    try:
+                        detected = await engine.recognize_locale(raw_input_name)
+                        if detected:
+                            source_lang = detected
+                    except Exception:
+                        source_lang = "en"
+
+                    if source_lang != "en":
+                        search_term = await engine.localize_text(
+                            raw_input_name,
+                            {
+                                "source_locale": source_lang,
+                                "target_locale": "en"
+                            }
+                        )
+                    else:
+                        search_term = raw_input_name
             except Exception:
                 pass
 
@@ -333,20 +407,78 @@ async def main() -> None:
                 response = ai_client.models.generate_content(
                     model="gemini-2.5-flash",
                     contents=f"""
-                    You are a pharmacist.
-                    Create 5 short yet detailed dosage instructions for '{search_term}'.
-                    Output JSON:
-                    {{
-                        "english_summary": ["..."],
-                        "display_name": "{search_term}",
-                        "safety_flags": {{
-                            "take_with_food": bool,
-                            "avoid_alcohol": bool,
-                            "may_cause_drowsiness": bool,
-                            "pregnancy_warning": bool
-                            }}
-                    }}
-                    """,
+You are a cautious pharmacist assistant.
+
+Use ONLY the following scraped text from Drugs.com-related search results.
+Do NOT use outside knowledge.
+If information is missing, be conservative and do not invent facts.
+
+Medicine: {search_term}
+
+SCRAPED_TEXT:
+{raw_text}
+
+IMPORTANT:
+- Focus only on the base medicine "{search_term}".
+- Ignore PM/nighttime, Cold & Sinus, Migraine, and other combination or special formulations unless they are explicitly part of the requested medicine name.
+- Do not mention product variants that are different from the requested medicine.
+- Prefer guidance for the standard adult formulation when the source text is mixed.
+
+TASK:
+Create exactly 5 short but detailed patient-friendly English instructions for safe use.
+
+IMPORTANT:
+- Prefer general adult-safe guidance if the scraped text contains mixed information.
+- Do NOT mix pediatric weight-based dosing with adult dosing unless clearly labeled.
+- If the source text is ambiguous, mention the ambiguity instead of guessing.
+- Keep instructions practical and medically cautious.
+
+ALSO extract safety flags using these STRICT rules:
+
+1. take_with_food:
+   - true if the scraped text mentions stomach upset, stomach bleeding, GI irritation, ulcer risk,
+     nausea reduction, or recommends taking with food/milk.
+   - true if the medicine is described as potentially harmful to stomach/intestines.
+   - false only if there is no such indication.
+
+2. avoid_alcohol:
+   - true if the scraped text mentions alcohol interaction, increased stomach bleeding risk,
+     liver risk, dizziness, drowsiness, or says to limit/avoid alcohol.
+   - true if alcohol would reasonably worsen listed serious side effects in the scraped text.
+   - false only if there is no such indication.
+
+3. may_cause_drowsiness:
+   - true only if the scraped text explicitly mentions drowsiness, drowsy, sleepiness, sleepy, sedation, somnolence, or reduced alertness.
+   - do NOT set true for dizziness alone.
+   - do NOT set true for insomnia, sleep disturbance, nervousness, agitation, or hangover-like wording alone.
+   - do NOT use PM/nighttime/cold/sinus variant effects unless those variants are explicitly part of the requested medicine name.
+   - otherwise false.
+
+4. pregnancy_warning:
+   - true if the scraped text mentions pregnancy, breastfeeding caution, fetal risk,
+     trimester warning, or avoiding use during pregnancy.
+   - true if the medicine is an NSAID-like pain reliever and the scraped text references warnings
+     that may affect pregnancy.
+   - false only if there is no such indication.
+
+OUTPUT JSON ONLY in exactly this format:
+{{
+  "english_summary": [
+    "instruction 1",
+    "instruction 2",
+    "instruction 3",
+    "instruction 4",
+    "instruction 5"
+  ],
+  "display_name": "{search_term}",
+  "safety_flags": {{
+    "take_with_food": true,
+    "avoid_alcohol": true,
+    "may_cause_drowsiness": false,
+    "pregnancy_warning": true
+  }}
+}}
+""",
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json"
                     ),
@@ -355,6 +487,7 @@ async def main() -> None:
                 english_summary = "\n".join(data.get("english_summary", []))
                 display_name = data.get("display_name", search_term)
                 safety_flags = data.get("safety_flags", {})
+                safety_flags = strengthen_safety_flags(search_term, raw_text, safety_flags)
             except Exception as e:
                 error_report.append(f"Gemini error: {e}")
 
@@ -369,7 +502,11 @@ async def main() -> None:
                     )
                     if english_summary != "Summary unavailable.":
                         r = await engine.localize_text(
-                            english_summary, {"target_locale": target_lang}
+                            english_summary,
+                            {
+                                "source_locale": "en",
+                                "target_locale": target_lang
+                            }
                         )
                         instructions = [
                             l.strip() for l in str(r).splitlines() if l.strip()
