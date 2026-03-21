@@ -1,4 +1,4 @@
-# Medicine Simplifier (The Polyglot Pharmacist)
+# Medicine Simplifier
 
 > **Bridging the gap between complex medical jargon and patient safety—in any language.**
 
@@ -9,7 +9,7 @@
 <br>
 
 ## What is this?
-The **Medicine Instruction Simplifier** is an AI-powered Apify Actor designed to prevent medication errors among non-native speakers, the elderly, and travelers.
+The **Medicine Simplifier** is an AI-powered Apify Actor designed to prevent medication errors among non-native speakers, the elderly, and travelers.
 
 It takes a medicine name (in **any** language/script) and returns a simple, bulleted safety guide in the patient's native language.
 
